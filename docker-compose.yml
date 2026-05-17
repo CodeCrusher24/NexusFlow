@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexusflow-postgres
+    environment:
+      POSTGRES_DB: nexusflow
+      POSTGRES_USER: nexusflow_user
+      POSTGRES_PASSWORD: nexusflow_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexusflow_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexusflow-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./nexusflow-backend
+      dockerfile: Dockerfile
+    container_name: nexusflow-backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/nexusflow
+      SPRING_DATASOURCE_USERNAME: nexusflow_user
+      SPRING_DATASOURCE_PASSWORD: nexusflow_password
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./nexusflow-backend:/app
+
+  ai-service:
+    build:
+      context: ./nexusflow-ai
+      dockerfile: Dockerfile
+    container_name: nexusflow-ai
+    environment:
+      REDIS_URL: redis://redis:6379
+      ENV: development
+    ports:
+      - "8001:8001"
+    depends_on:
+      - redis
+    volumes:
+      - ./nexusflow-ai:/app
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: nexusflow-network
